@@ -362,6 +362,20 @@ class TestConfig:
         assert config.hidden_library_dir == Path("/custom/vault")
         assert config.dry_run is True
 
+    def test_default_batch_mode(self) -> None:
+        config = Config()
+        assert config.batch_mode is False
+
+    def test_default_custom_mappings(self) -> None:
+        config = Config()
+        assert config.custom_mappings == {}
+
+    def test_custom_mappings_is_independent(self) -> None:
+        config1 = Config()
+        config2 = Config()
+        config1.custom_mappings["test"] = "value"
+        assert "test" not in config2.custom_mappings
+
 
 class TestSetupDirectories:
     """Tests for setup_directories function."""
@@ -427,6 +441,15 @@ class TestParseArgs:
 
     def test_dry_run_flag(self) -> None:
         config, unknown = parse_args(["--dry-run"])
+        assert config.dry_run is True
+
+    def test_batch_flag(self) -> None:
+        config, unknown = parse_args(["--batch"])
+        assert config.batch_mode is True
+
+    def test_combined_with_batch(self) -> None:
+        config, unknown = parse_args(["--batch", "--dry-run"])
+        assert config.batch_mode is True
         assert config.dry_run is True
 
     def test_skill_dir_expands_home(self) -> None:

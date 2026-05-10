@@ -67,6 +67,8 @@ class Config:
         default_factory=lambda: Path.home() / ".opencode-skill-libraries"
     )
     dry_run: bool = False
+    batch_mode: bool = False
+    custom_mappings: dict[str, str] = field(default_factory=dict)
 
     def validate(self) -> bool:
         """Validate configuration paths exist and are directories."""
@@ -1158,6 +1160,11 @@ Examples:
         help="Preview changes without making them",
     )
     parser.add_argument(
+        "--batch",
+        action="store_true",
+        help="Skip interactive categorization prompts",
+    )
+    parser.add_argument(
         "--version",
         action="version",
         version=f"SkillPointer v{__version__}",
@@ -1192,6 +1199,9 @@ Examples:
 
     if args.dry_run:
         config.dry_run = True
+
+    if args.batch:
+        config.batch_mode = True
 
     return config, unknown
 
