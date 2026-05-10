@@ -14,6 +14,7 @@ from setup import (
     get_category_for_skill,
     load_mappings,
     main,
+    migrate_skills,
     parse_args,
     prompt_category,
     save_mappings,
@@ -241,20 +242,56 @@ class TestPromptCategory:
         assert apply_all is False
 
     @patch("builtins.input")
-    def test_apply_to_all_with_a(self, mock_input: patch) -> None:
-        mock_input.return_value = "a"
+    def test_apply_to_all_yes_on_existing_category(
+        self, mock_input: patch
+    ) -> None:
+        mock_input.side_effect = ["1", "y"]  # Select category, then apply to all
 
-        category, apply_all = prompt_category("test-skill", ["cat1"], 10)
-        assert category is None
+        category, apply_all = prompt_category("test-skill", ["cat1", "cat2"], 5)
+        assert category == "cat1"
         assert apply_all is True
 
     @patch("builtins.input")
-    def test_apply_to_all_with_all(self, mock_input: patch) -> None:
-        mock_input.return_value = "ALL"
+    def test_apply_to_all_no_on_existing_category(
+        self, mock_input: patch
+    ) -> None:
+        mock_input.side_effect = ["2", "n"]  # Select category, then no
 
-        category, apply_all = prompt_category("test-skill", ["cat1"], 10)
-        assert category is None
+        category, apply_all = prompt_category("test-skill", ["cat1", "cat2"], 3)
+        assert category == "cat2"
+        assert apply_all is False
+
+    @patch("builtins.input")
+    def test_apply_to_all_yes_on_new_category(
+        self, mock_input: patch
+    ) -> None:
+        mock_input.side_effect = ["new-category", "yes"]  # Enter new, then yes
+
+        category, apply_all = prompt_category("test-skill", [], 4)
+        assert category == "new-category"
         assert apply_all is True
+
+    @patch("builtins.input")
+    def test_apply_to_all_no_on_new_category(
+        self, mock_input: patch
+    ) -> None:
+        mock_input.side_effect = ["custom-cat", "N"]  # Enter new, then no
+
+        category, apply_all = prompt_category("test-skill", [], 2)
+        assert category == "custom-cat"
+        assert apply_all is False
+
+    @patch("builtins.input")
+    def test_no_apply_prompt_when_no_remaining(
+        self, mock_input: patch
+    ) -> None:
+        mock_input.return_value = "1"  # Select category, no follow-up needed
+
+        category, apply_all = prompt_category("test-skill", ["cat1", "cat2"], 0)
+        assert category == "cat1"
+        assert apply_all is False
+        # Only one input call (no follow-up since remaining is 0)
+        assert mock_input.call_count == 1
 
     @patch("builtins.input")
     def test_sanitize_new_category_name(self, mock_input: patch) -> None:
@@ -525,6 +562,7 @@ class TestMain:
 
         vault_dir = tmp_path / "vault"
 
+        # Use --batch to avoid interactive prompt for uncategorized skill
         result = main(
             [
                 "--skill-dir",
@@ -532,6 +570,7 @@ class TestMain:
                 "--vault-dir",
                 str(vault_dir),
                 "--dry-run",
+                "--batch",
             ]
         )
 
@@ -628,12 +667,14 @@ class TestIntegration:
 
         vault_dir = tmp_path / "vault"
 
+        # Use --batch to avoid interactive prompt for uncategorized skills
         result = main(
             [
                 "--skill-dir",
                 str(skills_dir),
                 "--vault-dir",
                 str(vault_dir),
+                "--batch",
             ]
         )
 
@@ -648,3 +689,192 @@ class TestIntegration:
         for expected_category in set(cat for _, cat in skills):
             pointer_dir = skills_dir / f"{expected_category}-category-pointer"
             assert pointer_dir.exists(), f"Pointer for {expected_category} not created"
+
+
+class TestInteractiveMigration:
+    """Tests for interactive categorization in migrate_skills()."""
+
+    @patch("sys.stdin.isatty")
+    @patch("builtins.input")
+    def test_interactive_prompt_assigns_category(self, mock_input: patch, mock_isatty: patch, tmp_path: Path) -> None:
+        """Test that interactive prompt assigns category to uncategorized skill."""
+        skills_dir = tmp_path / "skills"
+        skills_dir.mkdir()
+        (skills_dir / "my-new-tool").mkdir()
+        (skills_dir / "my-new-tool" / "SKILL.md").write_text("---\nname: my-new-tool\n---\n")
+
+        vault_dir = tmp_path / "vault"
+
+        # Mock input: select category "programming" (option 1)
+        mock_input.side_effect = ["1", "n"]  # Select, then don't apply to all
+
+        mock_isatty.return_value = True
+
+        config = Config(
+            active_skills_dir=skills_dir,
+            hidden_library_dir=vault_dir,
+            batch_mode=False,
+        )
+
+        migrate_skills(config)
+
+        # Skill should be migrated out of skills_dir and into vault
+        assert not (skills_dir / "my-new-tool").exists()
+        # Check it went to some category (category 1 in sorted order)
+        migrated = any((vault_dir / cat / "my-new-tool").exists()
+                       for cat in vault_dir.iterdir() if cat.is_dir())
+        assert migrated, "Skill should have been migrated to a category"
+
+    @patch("sys.stdin.isatty")
+    @patch("builtins.input")
+    def test_skip_prompt_leaves_skill_uncategorized(self, mock_input: patch, mock_isatty: patch, tmp_path: Path) -> None:
+        """Test that skipping prompt leaves skill as _uncategorized."""
+        skills_dir = tmp_path / "skills"
+        skills_dir.mkdir()
+        (skills_dir / "unmatched-skill").mkdir()
+        (skills_dir / "unmatched-skill" / "SKILL.md").write_text("---\nname: unmatched-skill\n---\n")
+
+        vault_dir = tmp_path / "vault"
+
+        mock_isatty.return_value = True
+
+        # Mock input: skip (empty input)
+        mock_input.side_effect = [""]
+
+        config = Config(
+            active_skills_dir=skills_dir,
+            hidden_library_dir=vault_dir,
+            batch_mode=False,
+        )
+
+        migrate_skills(config)
+
+        # Skill should be migrated to _uncategorized
+        assert not (skills_dir / "unmatched-skill").exists()
+        assert (vault_dir / "_uncategorized" / "unmatched-skill").exists()
+
+    @patch("sys.stdin.isatty")
+    @patch("builtins.input")
+    def test_apply_to_all_pre_assigns_remaining(self, mock_input: patch, mock_isatty: patch, tmp_path: Path) -> None:
+        """Test that apply-to-all pre-assigns remaining uncategorized skills."""
+        skills_dir = tmp_path / "skills"
+        skills_dir.mkdir()
+
+        # Create multiple uncategorized skills
+        skills = ["new-tool-1", "new-tool-2", "new-tool-3"]
+        for skill_name in skills:
+            skill_dir = skills_dir / skill_name
+            skill_dir.mkdir()
+            (skill_dir / "SKILL.md").write_text(f"---\nname: {skill_name}\n---\n")
+
+        vault_dir = tmp_path / "vault"
+
+        mock_isatty.return_value = True
+
+        # Mock input: select category "programming" and apply to all
+        mock_input.side_effect = ["1", "y"]  # Select category, then yes to apply to all
+
+        config = Config(
+            active_skills_dir=skills_dir,
+            hidden_library_dir=vault_dir,
+            batch_mode=False,
+        )
+
+        migrate_skills(config)
+
+        # All skills should be migrated to the same category
+        for skill_name in skills:
+            assert not (skills_dir / skill_name).exists()
+        # Find which category they went to
+        cat_dirs = [d for d in vault_dir.iterdir() if d.is_dir()]
+        assert len(cat_dirs) == 1, f"Expected 1 category, got {len(cat_dirs)}"
+        for skill_name in skills:
+            assert (cat_dirs[0] / skill_name).exists()
+
+    def test_batch_mode_skips_prompts(self, tmp_path: Path) -> None:
+        """Test that batch mode skips interactive prompts."""
+        skills_dir = tmp_path / "skills"
+        skills_dir.mkdir()
+        (skills_dir / "uncategorized-tool").mkdir()
+        (skills_dir / "uncategorized-tool" / "SKILL.md").write_text(
+            "---\nname: uncategorized-tool\n---\n"
+        )
+
+        vault_dir = tmp_path / "vault"
+
+        config = Config(
+            active_skills_dir=skills_dir,
+            hidden_library_dir=vault_dir,
+            batch_mode=True,  # Batch mode - no prompts
+        )
+
+        migrate_skills(config)
+
+        # Skill should be migrated to _uncategorized in batch mode
+        assert not (skills_dir / "uncategorized-tool").exists()
+        assert (vault_dir / "_uncategorized" / "uncategorized-tool").exists()
+
+    @patch("sys.stdin.isatty")
+    def test_non_tty_detection_exits_with_error(
+        self, mock_isatty: patch, tmp_path: Path, capsys: pytest.CaptureFixture
+    ) -> None:
+        """Test that non-TTY detection exits with error when uncategorized skills present."""
+        skills_dir = tmp_path / "skills"
+        skills_dir.mkdir()
+        (skills_dir / "uncategorized-skill").mkdir()
+        (skills_dir / "uncategorized-skill" / "SKILL.md").write_text(
+            "---\nname: uncategorized-skill\n---\n"
+        )
+
+        vault_dir = tmp_path / "vault"
+
+        # Mock stdin is not a TTY and batch_mode is False
+        mock_isatty.return_value = False
+
+        config = Config(
+            active_skills_dir=skills_dir,
+            hidden_library_dir=vault_dir,
+            batch_mode=False,
+        )
+
+        with pytest.raises(SystemExit) as exc_info:
+            migrate_skills(config)
+
+        assert exc_info.value.code == 1
+
+        captured = capsys.readouterr()
+        assert "stdin is not a TTY" in captured.out
+
+    @patch("sys.stdin.isatty")
+    @patch("builtins.input")
+    def test_mappings_are_saved_after_prompt(self, mock_input: patch, mock_isatty: patch, tmp_path: Path) -> None:
+        """Test that mappings are saved after interactive prompt response."""
+        skills_dir = tmp_path / "skills"
+        skills_dir.mkdir()
+        (skills_dir / "custom-skill").mkdir()
+        (skills_dir / "custom-skill" / "SKILL.md").write_text("---\nname: custom-skill\n---\n")
+
+        vault_dir = tmp_path / "vault"
+        mappings_file = tmp_path / "mappings.json"
+
+        mock_isatty.return_value = True
+
+        # Mock input: enter new category name
+        mock_input.side_effect = ["my-custom-category", "n"]  # New category, don't apply to all
+
+        config = Config(
+            active_skills_dir=skills_dir,
+            hidden_library_dir=vault_dir,
+            mappings_file=mappings_file,
+            batch_mode=False,
+        )
+
+        migrate_skills(config)
+
+        # Mapping file should exist and contain the mapping
+        assert mappings_file.exists()
+        import json
+        with open(mappings_file) as f:
+            mappings = json.load(f)
+        assert "custom-skill" in mappings
+        assert mappings["custom-skill"] == "my-custom-category"

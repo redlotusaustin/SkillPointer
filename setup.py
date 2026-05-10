@@ -26,6 +26,8 @@ __all__ = [
     "load_mappings",
     "save_mappings",
     "prompt_category",
+    "migrate_skills",
+    "Config",
 ]
 
 # ==========================================
@@ -65,6 +67,9 @@ class Config:
     )
     hidden_library_dir: Path = field(
         default_factory=lambda: Path.home() / ".opencode-skill-libraries"
+    )
+    mappings_file: Path = field(
+        default_factory=lambda: Path.home() / ".config" / "opencode" / "skill-mappings.json"
     )
     dry_run: bool = False
     batch_mode: bool = False
@@ -705,7 +710,8 @@ def prompt_category(
 
     Displays a numbered list of existing categories and prompts for input.
     User can select by number, enter a new category name, or press Enter
-    to skip. Special value "a" or "all" enables apply-to-all mode.
+    to skip. After selecting a category, if remaining_count > 0, asks about
+    applying the category to all remaining uncategorized skills.
 
     Args:
         skill_name: Name of the skill being categorized.
@@ -725,7 +731,6 @@ def prompt_category(
     for i, cat in enumerate(existing_categories, start=1):
         print(f"  {Colors.BLUE}{i}{Colors.ENDC}. {cat}")
     print(f"  {Colors.BLUE}0{Colors.ENDC}. {Colors.DIM}Skip this skill{Colors.ENDC}")
-    print(f"  {Colors.BLUE}n{Colors.ENDC}. {Colors.DIM}New category{Colors.ENDC}")
 
     while True:
         try:
@@ -738,23 +743,27 @@ def prompt_category(
         if not user_input.strip():
             return None, False
 
-        # Check for apply-to-all marker
-        stripped = user_input.strip().lower()
-        if stripped == "a" or stripped == "all":
-            # User wants to skip this one and apply to remaining
-            return None, True
-
         # Try to parse as integer (category selection)
         try:
             choice = int(user_input.strip())
             if choice == 0:
                 return None, False
             if 1 <= choice <= len(existing_categories):
-                return existing_categories[choice - 1], False
+                category = existing_categories[choice - 1]
+                # Ask about "apply to all" if remaining > 0
+                if remaining_count > 0:
+                    apply_input = input(
+                        f"  Apply '{category}' to all {remaining_count} remaining "
+                        f"uncategorized skills? [y/N] → "
+                    )
+                    apply_to_all = apply_input.strip().lower() in ("y", "yes")
+                else:
+                    apply_to_all = False
+                return category, apply_to_all
             # Invalid number - re-prompt (don't accept as new category)
             print(
                 f"{Colors.WARNING}Invalid choice. Enter a number 0-{len(existing_categories)}, "
-                f"'n' for new, or Enter to skip.{Colors.ENDC}"
+                f"or type a new category name.{Colors.ENDC}"
             )
             continue
         except ValueError:
@@ -769,7 +778,17 @@ def prompt_category(
             )
             continue
 
-        return new_category, False
+        # Ask about "apply to all" if remaining > 0
+        if remaining_count > 0:
+            apply_input = input(
+                f"  Apply '{new_category}' to all {remaining_count} remaining "
+                f"uncategorized skills? [y/N] → "
+            )
+            apply_to_all = apply_input.strip().lower() in ("y", "yes")
+        else:
+            apply_to_all = False
+
+        return new_category, apply_to_all
 
 
 def print_banner() -> None:
@@ -905,6 +924,34 @@ def migrate_skills(config: Config) -> dict[str, int]:
         )
         return category_counts
 
+    # Pre-pass: count uncategorized skills for interactive prompting
+    uncategorized_folders: list[str] = []
+    for folder in folders:
+        if not folder.is_dir():
+            continue
+        if folder.name.endswith("-category-pointer"):
+            continue
+        try:
+            if not any(folder.iterdir()):
+                continue
+        except PermissionError:
+            continue
+        if get_category_for_skill(folder.name, config.custom_mappings) == "_uncategorized":
+            uncategorized_folders.append(folder.name)
+
+    remaining_uncategorized = len(uncategorized_folders)
+    batch_apply_category: str | None = None
+    batch_apply_remaining = 0
+
+    # Non-TTY detection: refuse to prompt without --batch
+    if remaining_uncategorized > 0 and not config.batch_mode and not sys.stdin.isatty():
+        print(
+            f"{Colors.FAIL}Error: {remaining_uncategorized} uncategorized skill(s) require "
+            f"interactive categorization, but stdin is not a TTY.{Colors.ENDC}"
+        )
+        print(f"{Colors.FAIL}Run with --batch to skip prompts, or run in a terminal.{Colors.ENDC}")
+        sys.exit(1)
+
     for folder in folders:
         if not folder.is_dir():
             continue
@@ -924,7 +971,43 @@ def migrate_skills(config: Config) -> dict[str, int]:
             )
             continue
 
-        category = get_category_for_skill(folder.name)
+        category = get_category_for_skill(folder.name, config.custom_mappings)
+
+        if category == "_uncategorized" and not config.batch_mode:
+            if batch_apply_category is not None and batch_apply_remaining > 0:
+                category = batch_apply_category
+                key = folder.name.lower().replace("_", "-")
+                config.custom_mappings[key] = category
+                batch_apply_remaining -= 1
+                if batch_apply_remaining == 0:
+                    if not dry_run:
+                        save_mappings(config.mappings_file, config.custom_mappings)
+                    batch_apply_category = None
+            else:
+                remaining_uncategorized -= 1
+                existing_categories = sorted(set(
+                    list(DOMAIN_HEURISTICS.keys()) + list(config.custom_mappings.values())
+                ))
+                category, apply_to_all = prompt_category(
+                    folder.name, existing_categories, remaining_uncategorized
+                )
+                if category is not None:
+                    key = folder.name.lower().replace("_", "-")
+                    config.custom_mappings[key] = category
+                    if apply_to_all and remaining_uncategorized > 0:
+                        for unc_name in uncategorized_folders:
+                            if unc_name == folder.name:
+                                continue
+                            unc_key = unc_name.lower().replace("_", "-")
+                            if unc_key not in config.custom_mappings:
+                                config.custom_mappings[unc_key] = category
+                        batch_apply_category = category
+                        batch_apply_remaining = remaining_uncategorized
+                    if not dry_run:
+                        save_mappings(config.mappings_file, config.custom_mappings)
+                else:
+                    category = "_uncategorized"
+
         cat_dir = hidden_library_dir / category
 
         if not dry_run:
@@ -1234,6 +1317,9 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     print_banner()
+
+    # Load existing mappings for interactive categorization
+    config.custom_mappings = load_mappings(config.mappings_file)
 
     if not setup_directories(config):
         return 1
