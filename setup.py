@@ -780,7 +780,7 @@ def print_banner() -> None:
     print(f"{Colors.BLUE}    Infinite Context. Zero Token Tax.\n{Colors.ENDC}")
 
 
-def get_category_for_skill(skill_name: str) -> str:
+def get_category_for_skill(skill_name: str, custom_mappings: dict[str, str] | None = None) -> str:
     """
     Determine the category for a skill based on its name.
 
@@ -790,6 +790,8 @@ def get_category_for_skill(skill_name: str) -> str:
 
     Args:
         skill_name: The name of the skill folder.
+        custom_mappings: Optional user-defined skill-to-category mappings.
+            Checked before heuristic matching. Keys and values are lowercase.
 
     Returns:
         The category name, or "_uncategorized" if no match found.
@@ -802,6 +804,10 @@ def get_category_for_skill(skill_name: str) -> str:
         )
     else:
         name_lower = skill_name.lower().replace("_", "-")
+
+    # Check custom mappings first (user overrides take priority)
+    if custom_mappings is not None and name_lower in custom_mappings:
+        return custom_mappings[name_lower]
 
     # Special handling for PR-related code reviews
     has_pr_term = any(

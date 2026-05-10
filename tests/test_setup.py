@@ -275,6 +275,27 @@ class TestPromptCategory:
 
 class TestGetCategoryForSkill:
     """Tests for get_category_for_skill function."""
+    def test_custom_mapping_overrides_heuristic(self) -> None:
+        """Custom mapping takes priority over keyword matching."""
+        # 'python-pro' would normally match 'programming' via heuristic
+        result = get_category_for_skill('python-pro', {'python-pro': 'custom-cat'})
+        assert result == 'custom-cat'
+
+    def test_custom_mapping_case_insensitive(self) -> None:
+        """Custom mapping keys are matched case-insensitively."""
+        result = get_category_for_skill('My-Skill', {'my-skill': 'tools'})
+        assert result == 'tools'
+
+    def test_custom_mapping_none_uses_heuristic(self) -> None:
+        """When custom_mappings is None, heuristic matching is used."""
+        result = get_category_for_skill('python-pro', None)
+        assert result == 'programming'
+
+    def test_custom_mapping_no_match_falls_through(self) -> None:
+        """Unmapped skill falls through to heuristic matching."""
+        result = get_category_for_skill('python-pro', {'other-skill': 'tools'})
+        assert result == 'programming'
+
 
     def test_substring_match_python(self) -> None:
         assert get_category_for_skill("python-pro") == "programming"
