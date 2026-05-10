@@ -33,12 +33,30 @@ __all__ = [
 # Constants
 # ==========================================
 
+# Threshold for number of migrated skills to log individually.
+# Skills beyond this threshold are logged as a summary count.
 PROGRESS_LOG_THRESHOLD = 5
+
+# Interval (in number of skills) for batch progress logging.
+# Every BATCH_PROGRESS_INTERVAL skills beyond PROGRESS_LOG_THRESHOLD
+# will trigger a summary log message.
 BATCH_PROGRESS_INTERVAL = 50
 
 
 class Colors:
-    """ANSI color codes for terminal output."""
+    """ANSI color codes for terminal output.
+
+    Attributes:
+        HEADER: Magenta text color code.
+        BLUE: Blue text color code.
+        CYAN: Cyan text color code.
+        GREEN: Green text color code (success messages).
+        WARNING: Yellow text color code (warnings).
+        FAIL: Red text color code (errors).
+        ENDC: Reset code to end colored output.
+        BOLD: Bold text formatting code.
+        DIM: Dimmed text formatting code.
+    """
 
     HEADER = "\033[95m"
     BLUE = "\033[94m"
@@ -58,7 +76,17 @@ class Colors:
 
 @dataclass
 class Config:
-    """Runtime configuration for SkillPointer."""
+    """Runtime configuration for SkillPointer.
+
+    Attributes:
+        agent_name: Name of the target AI agent ("OpenCode" or "Claude Code").
+        active_skills_dir: Path to the agent's active skills directory.
+        hidden_library_dir: Path to the hidden vault storing categorized skills.
+        dry_run: If True, preview changes without making them.
+        batch_mode: If True, skip interactive categorization prompts for uncategorized skills.
+        custom_mappings: User-defined skill-to-category overrides, persisted to mappings_file.
+        mappings_file: Path to the JSON file storing custom mappings (derived from hidden_library_dir).
+    """
 
     agent_name: str = "OpenCode"
     active_skills_dir: Path = field(
@@ -70,6 +98,7 @@ class Config:
     dry_run: bool = False
     batch_mode: bool = False
     custom_mappings: dict[str, str] = field(default_factory=dict)
+    mappings_file: Path | None = None
 
     def validate(self) -> bool:
         """Validate configuration paths exist and are directories."""
@@ -818,10 +847,14 @@ def get_category_for_skill(skill_name: str, custom_mappings: dict[str, str] | No
     Args:
         skill_name: The name of the skill folder.
         custom_mappings: Optional user-defined skill-to-category mappings.
-            Checked before heuristic matching. Keys and values are lowercase.
+            When provided, checked before heuristic matching. Keys and values
+            are matched case-insensitively after normalization to lowercase.
 
     Returns:
         The category name, or "_uncategorized" if no match found.
+
+    Raises:
+        No explicit exceptions. Returns "_uncategorized" for unrecognized skills.
     """
     exact_match = False
     if skill_name.startswith('"') and skill_name.endswith('"'):
@@ -902,14 +935,22 @@ def setup_directories(config: Config) -> bool:
 
 
 def migrate_skills(config: Config) -> dict[str, int]:
-    """
-    Move skills from active directory to categorized vault.
+    """Move skills from active directory to categorized vault.
+
+    Performs a pre-pass to identify uncategorized skills and enters
+    interactive prompting mode if any are found (unless in batch mode or
+    non-TTY environment). Custom mappings are checked before heuristics.
 
     Args:
-        config: The runtime configuration.
+        config: The runtime configuration. Must have active_skills_dir,
+            hidden_library_dir, and optionally custom_mappings populated.
 
     Returns:
         Dictionary mapping category names to counts of migrated skills.
+
+    Raises:
+        SystemExit: If uncategorized skills exist and stdin is not a TTY
+            (interactive mode required but not available).
     """
     active_skills_dir = config.active_skills_dir
     hidden_library_dir = config.hidden_library_dir
@@ -1082,12 +1123,17 @@ def migrate_skills(config: Config) -> dict[str, int]:
 
 
 def generate_pointers(config: Config, category_counts: dict[str, int]) -> None:
-    """
-    Create category pointer skills in the active directory.
+    """Create category pointer skills in the active directory.
+
+    Generates lightweight SKILL.md pointer files for each category in the
+    vault. Pointers instruct the AI to browse the hidden vault when that
+    category is relevant, enabling on-demand skill retrieval.
 
     Args:
-        config: The runtime configuration.
-        category_counts: Dictionary of category names to skill counts.
+        config: The runtime configuration with active_skills_dir and
+            hidden_library_dir paths.
+        category_counts: Dictionary of category names to skill counts,
+            indicating which categories have skills to index.
     """
     active_skills_dir = config.active_skills_dir
     hidden_library_dir = config.hidden_library_dir
@@ -1202,14 +1248,20 @@ This library contains {count} specialized skills covering various aspects of {ca
 
 
 def parse_args(argv: list[str] | None = None) -> tuple[Config, list[str]]:
-    """
-    Parse command-line arguments and return configuration.
+    """Parse command-line arguments and return configuration.
 
     Args:
-        argv: Command-line arguments (defaults to sys.argv).
+        argv: Command-line arguments (defaults to sys.argv). Should not include
+            the program name (e.g., use ["--dry-run"] not ["setup.py", "--dry-run"]).
 
     Returns:
-        Tuple of (Config, unknown_args).
+        Tuple of (Config, unknown_args). The Config has default values for
+        all fields, with CLI arguments applied. The unknown_args list contains
+        any arguments not recognized by this parser (e.g., "install" for
+        compatibility with legacy installer scripts).
+
+    Raises:
+        SystemExit: If --skill-dir points to a non-existent or non-directory path.
     """
     import argparse
 

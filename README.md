@@ -107,6 +107,27 @@ python setup.py --skill-dir ~/.agents/skills --vault-dir ~/.skillpointer-vault
 python setup.py --dry-run
 ```
 
+**Interactive Categorization:**
+When SkillPointer encounters a skill that doesn't match any keyword heuristic, it prompts you to assign a category:
+```bash
+python setup.py
+# If "my-custom-tool" doesn't match, you'll see:
+# Categorize: 'my-custom-tool'
+# Available categories:
+#   1. security
+#   2. programming
+#   ...
+# > _
+```
+
+Your choices are saved to `~/.opencode-skill-libraries/.skillpointer-mappings.json` for future runs.
+
+**Batch Mode (CI/Automation):**
+```bash
+python setup.py --batch
+```
+Skips all interactive prompts. Uncategorized skills are placed in `_uncategorized` without prompting.
+
 ### CLI Options
 
 | Option | Description |
@@ -115,6 +136,7 @@ python setup.py --dry-run
 | `--skill-dir PATH` | Custom skills directory (overrides --agent) |
 | `--vault-dir PATH` | Custom vault directory (overrides --agent) |
 | `--dry-run` | Preview changes without making them |
+| `--batch` | Skip interactive prompts for uncategorized skills (for CI/automation) |
 | `--version` | Show version number |
 | `--help` | Show help message |
 
