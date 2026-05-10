@@ -68,9 +68,6 @@ class Config:
     hidden_library_dir: Path = field(
         default_factory=lambda: Path.home() / ".opencode-skill-libraries"
     )
-    mappings_file: Path = field(
-        default_factory=lambda: Path.home() / ".config" / "opencode" / "skill-mappings.json"
-    )
     dry_run: bool = False
     batch_mode: bool = False
     custom_mappings: dict[str, str] = field(default_factory=dict)
@@ -585,7 +582,7 @@ def sanitize_category_name(name: str) -> str:
 
     # Lowercase and strip path separators
     result = result.lower()
-    result = result.replace(".", "").replace("/", "").replace("\\", "")
+    result = result.replace("..", "").replace("/", "").replace("\\", "")
 
     # Replace spaces and underscores with dashes
     result = result.replace(" ", "-").replace("_", "-")
@@ -1317,6 +1314,9 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     print_banner()
+
+    # Derive mappings file path from vault directory
+    config.mappings_file = config.hidden_library_dir / ".skillpointer-mappings.json"
 
     # Load existing mappings for interactive categorization
     config.custom_mappings = load_mappings(config.mappings_file)

@@ -30,7 +30,7 @@ class TestSanitizeCategoryName:
         assert sanitize_category_name("Programming") == "programming"
 
     def test_strips_dots(self) -> None:
-        assert sanitize_category_name("some.category.name") == "somecategoryname"
+        assert sanitize_category_name("some.category.name") == "some.category.name"
 
     def test_strips_slashes(self) -> None:
         assert sanitize_category_name("path/to/category") == "pathtocategory"
@@ -80,7 +80,7 @@ class TestSanitizeCategoryName:
         assert result == "a" * 1000
 
     def test_mixed_path_chars(self) -> None:
-        assert sanitize_category_name("path.to/file\\name_here") == "pathtofilename-here"
+        assert sanitize_category_name("path.to/file\\name_here") == "path.tofilename-here"
 
 
 class TestLoadMappings:
@@ -715,6 +715,7 @@ class TestInteractiveMigration:
             hidden_library_dir=vault_dir,
             batch_mode=False,
         )
+        config.mappings_file = vault_dir / ".skillpointer-mappings.json"
 
         migrate_skills(config)
 
@@ -779,6 +780,7 @@ class TestInteractiveMigration:
             hidden_library_dir=vault_dir,
             batch_mode=False,
         )
+        config.mappings_file = vault_dir / ".skillpointer-mappings.json"
 
         migrate_skills(config)
 
@@ -865,9 +867,9 @@ class TestInteractiveMigration:
         config = Config(
             active_skills_dir=skills_dir,
             hidden_library_dir=vault_dir,
-            mappings_file=mappings_file,
             batch_mode=False,
         )
+        config.mappings_file = mappings_file
 
         migrate_skills(config)
 
