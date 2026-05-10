@@ -16,7 +16,6 @@ import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 __version__ = "1.2.0"
 __all__ = [
@@ -593,6 +592,10 @@ def sanitize_category_name(name: str) -> str:
     # Strip leading/trailing dashes and dots
     result = result.strip("-.")
 
+    # Truncate to filesystem-safe length (NAME_MAX is typically 255 bytes)
+    if len(result) > 200:
+        result = result[:200].rstrip("-.")
+
     return result
 
 
@@ -636,6 +639,15 @@ def load_mappings(path: Path) -> dict[str, str]:
                 file=sys.stderr,
             )
             return {}
+        # Sanitize loaded values to prevent path traversal
+        sanitized = sanitize_category_name(value)
+        if not sanitized:
+            print(
+                f"Warning: {path} has invalid category '{value}' for key '{key}'",
+                file=sys.stderr,
+            )
+            return {}
+        data[key] = sanitized
 
     return data
 
@@ -927,11 +939,6 @@ def migrate_skills(config: Config) -> dict[str, int]:
         if not folder.is_dir():
             continue
         if folder.name.endswith("-category-pointer"):
-            continue
-        try:
-            if not any(folder.iterdir()):
-                continue
-        except PermissionError:
             continue
         if get_category_for_skill(folder.name, config.custom_mappings) == "_uncategorized":
             uncategorized_folders.append(folder.name)

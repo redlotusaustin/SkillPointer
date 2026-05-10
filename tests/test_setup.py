@@ -76,8 +76,8 @@ class TestSanitizeCategoryName:
     def test_very_long_string(self) -> None:
         long_name = "a" * 1000
         result = sanitize_category_name(long_name)
-        assert len(result) == 1000
-        assert result == "a" * 1000
+        assert len(result) == 200
+        assert result == "a" * 200
 
     def test_mixed_path_chars(self) -> None:
         assert sanitize_category_name("path.to/file\\name_here") == "path.tofilename-here"
@@ -128,13 +128,13 @@ class TestLoadMappings:
     def test_preserves_all_string_types(self, tmp_path: Path) -> None:
         mappings_file = tmp_path / "types.json"
         mappings_file.write_text(
-            '{"category_with-dashes": "category1", "category2": "category-with_underscores"}'
+            '{"category_with-dashes": "category1", "category2": "category-with-underscores"}'
         )
 
         result = load_mappings(mappings_file)
         assert result == {
             "category_with-dashes": "category1",
-            "category2": "category-with_underscores",
+            "category2": "category-with-underscores",
         }
 
 
@@ -594,6 +594,7 @@ class TestMain:
                 str(skills_dir),
                 "--vault-dir",
                 str(vault_dir),
+                "--batch",
             ]
         )
 
@@ -617,6 +618,7 @@ class TestMain:
                 str(skills_dir),
                 "--vault-dir",
                 str(vault_dir),
+                "--batch",
             ]
         )
 
@@ -636,6 +638,7 @@ class TestMain:
                 str(skills_dir),
                 "--vault-dir",
                 str(vault_dir),
+                "--batch",
             ]
         )
 
