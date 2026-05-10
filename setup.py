@@ -626,7 +626,6 @@ def load_mappings(path: Path) -> dict[str, str]:
         print(f"Warning: Could not read {path}: {e}", file=sys.stderr)
         return {}
 
-
     # Validate structure: all keys and values must be strings
     if not isinstance(data, dict):
         print(f"Warning: {path} does not contain a JSON object", file=sys.stderr)
@@ -951,8 +950,6 @@ def migrate_skills(config: Config) -> dict[str, int]:
             uncategorized_folders.append(folder.name)
 
     remaining_uncategorized = len(uncategorized_folders)
-    # batch_apply_category and batch_apply_remaining are set for potential
-    # future use but the current pre-assignment approach makes them unnecessary
 
     # Non-TTY detection: refuse to prompt without --batch
     if remaining_uncategorized > 0 and not config.batch_mode and not sys.stdin.isatty():
@@ -985,28 +982,27 @@ def migrate_skills(config: Config) -> dict[str, int]:
         category = get_category_for_skill(folder.name, config.custom_mappings)
 
         if category == "_uncategorized" and not config.batch_mode:
-                remaining_uncategorized -= 1
-                existing_categories = sorted(set(
-                    list(DOMAIN_HEURISTICS.keys()) + list(config.custom_mappings.values())
-                ))
-                category, apply_to_all = prompt_category(
-                    folder.name, existing_categories, remaining_uncategorized
-                )
-                if category is not None:
-                    key = folder.name.lower().replace("_", "-")
-                    config.custom_mappings[key] = category
-                    if apply_to_all and remaining_uncategorized > 0:
-                        for unc_name in uncategorized_folders:
-                            if unc_name == folder.name:
-                                continue
-                            unc_key = unc_name.lower().replace("_", "-")
-                            if unc_key not in config.custom_mappings:
-                                config.custom_mappings[unc_key] = category
-                        # Batch apply handled via pre-assignment above
-                    if not dry_run:
-                        save_mappings(config.mappings_file, config.custom_mappings)
-                else:
-                    category = "_uncategorized"
+            remaining_uncategorized -= 1
+            existing_categories = sorted(set(
+                list(DOMAIN_HEURISTICS.keys()) + list(config.custom_mappings.values())
+            ))
+            category, apply_to_all = prompt_category(
+                folder.name, existing_categories, remaining_uncategorized
+            )
+            if category is not None:
+                key = folder.name.lower().replace("_", "-")
+                config.custom_mappings[key] = category
+                if apply_to_all and remaining_uncategorized > 0:
+                    for unc_name in uncategorized_folders:
+                        if unc_name == folder.name:
+                            continue
+                        unc_key = unc_name.lower().replace("_", "-")
+                        if unc_key not in config.custom_mappings:
+                            config.custom_mappings[unc_key] = category
+                if not dry_run:
+                    save_mappings(config.mappings_file, config.custom_mappings)
+            else:
+                category = "_uncategorized"
 
         cat_dir = hidden_library_dir / category
 

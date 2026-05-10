@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -10,7 +11,6 @@ import pytest
 
 from setup import (
     Config,
-    Colors,
     get_category_for_skill,
     load_mappings,
     main,
@@ -878,7 +878,6 @@ class TestInteractiveMigration:
 
         # Mapping file should exist and contain the mapping
         assert mappings_file.exists()
-        import json
         with open(mappings_file) as f:
             mappings = json.load(f)
         assert "custom-skill" in mappings
