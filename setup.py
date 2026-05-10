@@ -934,18 +934,25 @@ def migrate_skills(config: Config) -> dict[str, int]:
         return category_counts
 
     # Pre-pass: count uncategorized skills for interactive prompting
+    # Note: Must check emptiness here to match main loop behavior and avoid
+    # inflating remaining_uncategorized count (which controls non-TTY detection)
     uncategorized_folders: list[str] = []
     for folder in folders:
         if not folder.is_dir():
             continue
         if folder.name.endswith("-category-pointer"):
             continue
+        try:
+            if not any(folder.iterdir()):
+                continue
+        except PermissionError:
+            continue
         if get_category_for_skill(folder.name, config.custom_mappings) == "_uncategorized":
             uncategorized_folders.append(folder.name)
 
     remaining_uncategorized = len(uncategorized_folders)
-    batch_apply_category: str | None = None
-    batch_apply_remaining = 0
+    # batch_apply_category and batch_apply_remaining are set for potential
+    # future use but the current pre-assignment approach makes them unnecessary
 
     # Non-TTY detection: refuse to prompt without --batch
     if remaining_uncategorized > 0 and not config.batch_mode and not sys.stdin.isatty():
@@ -978,16 +985,6 @@ def migrate_skills(config: Config) -> dict[str, int]:
         category = get_category_for_skill(folder.name, config.custom_mappings)
 
         if category == "_uncategorized" and not config.batch_mode:
-            if batch_apply_category is not None and batch_apply_remaining > 0:
-                category = batch_apply_category
-                key = folder.name.lower().replace("_", "-")
-                config.custom_mappings[key] = category
-                batch_apply_remaining -= 1
-                if batch_apply_remaining == 0:
-                    if not dry_run:
-                        save_mappings(config.mappings_file, config.custom_mappings)
-                    batch_apply_category = None
-            else:
                 remaining_uncategorized -= 1
                 existing_categories = sorted(set(
                     list(DOMAIN_HEURISTICS.keys()) + list(config.custom_mappings.values())
@@ -1005,8 +1002,7 @@ def migrate_skills(config: Config) -> dict[str, int]:
                             unc_key = unc_name.lower().replace("_", "-")
                             if unc_key not in config.custom_mappings:
                                 config.custom_mappings[unc_key] = category
-                        batch_apply_category = category
-                        batch_apply_remaining = remaining_uncategorized
+                        # Batch apply handled via pre-assignment above
                     if not dry_run:
                         save_mappings(config.mappings_file, config.custom_mappings)
                 else:
