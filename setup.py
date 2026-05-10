@@ -8,14 +8,25 @@ to minimize startup token costs while maintaining full skill accessibility.
 
 from __future__ import annotations
 
+import json
+import os
+import re
 import shutil
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 __version__ = "1.1.0"
-__all__ = ["main", "get_category_for_skill"]
+__all__ = [
+    "main",
+    "get_category_for_skill",
+    "sanitize_category_name",
+    "load_mappings",
+    "save_mappings",
+    "prompt_category",
+]
 
 # ==========================================
 # Constants
@@ -36,6 +47,7 @@ class Colors:
     FAIL = "\033[91m"
     ENDC = "\033[0m"
     BOLD = "\033[1m"
+    DIM = "\033[2m"
 
 
 # ==========================================
@@ -538,6 +550,224 @@ _KEYWORD_LOOKUP: dict[str, str] = {
 # ==========================================
 # Core Functions
 # ==========================================
+
+
+def sanitize_category_name(name: str) -> str:
+    """
+    Sanitize a category name into a valid directory-safe slug.
+
+    Transforms the input by:
+    - Converting to lowercase
+    - Stripping path separators (., /, backslash)
+    - Replacing spaces and underscores with dashes
+    - Collapsing consecutive dashes
+    - Stripping leading/trailing dashes and dots
+
+    Args:
+        name: The raw category name to sanitize.
+
+    Returns:
+        A sanitized slug suitable for use as a directory name.
+        Returns empty string if the result is empty or only whitespace.
+    """
+    if not name:
+        return ""
+
+    # Remove null bytes early
+    result = name.replace("\x00", "")
+
+    # Lowercase and strip path separators
+    result = result.lower()
+    result = result.replace(".", "").replace("/", "").replace("\\", "")
+
+    # Replace spaces and underscores with dashes
+    result = result.replace(" ", "-").replace("_", "-")
+
+    # Collapse consecutive dashes
+    result = re.sub(r"-+", "-", result)
+
+    # Strip leading/trailing dashes and dots
+    result = result.strip("-.")
+
+    return result
+
+
+def load_mappings(path: Path) -> dict[str, str]:
+    """
+    Load skill-to-category mappings from a JSON file.
+
+    Validates that all keys and values are strings before returning.
+    Returns an empty dictionary if the file cannot be read or contains
+    invalid data.
+
+    Args:
+        path: Path to the JSON mappings file.
+
+    Returns:
+        Dictionary mapping skill names to category names.
+    """
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except json.JSONDecodeError as e:
+        print(f"Warning: Invalid JSON in {path}: {e}", file=sys.stderr)
+        return {}
+    except PermissionError as e:
+        print(f"Warning: Permission denied reading {path}: {e}", file=sys.stderr)
+        return {}
+    except OSError as e:
+        print(f"Warning: Could not read {path}: {e}", file=sys.stderr)
+        return {}
+
+
+    # Validate structure: all keys and values must be strings
+    if not isinstance(data, dict):
+        print(f"Warning: {path} does not contain a JSON object", file=sys.stderr)
+        return {}
+
+    for key, value in data.items():
+        if not isinstance(key, str) or not isinstance(value, str):
+            print(
+                f"Warning: {path} contains non-string key or value",
+                file=sys.stderr,
+            )
+            return {}
+
+    return data
+
+
+def save_mappings(path: Path, mappings: dict[str, str]) -> bool:
+    """
+    Save skill-to-category mappings to a JSON file atomically.
+
+    Writes to a temporary file and replaces the target file using
+    os.replace() for atomicity. Creates parent directories if needed.
+
+    Args:
+        path: Path to the JSON mappings file to write.
+        mappings: Dictionary mapping skill names to category names.
+
+    Returns:
+        True if save successful, False otherwise.
+    """
+    # Create parent directories if needed
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except PermissionError as e:
+        print(f"Warning: Permission denied creating {path.parent}: {e}", file=sys.stderr)
+        return False
+    except OSError as e:
+        print(f"Warning: Could not create {path.parent}: {e}", file=sys.stderr)
+        return False
+
+    # Write to temporary file for atomic operation
+    temp_fd = None
+    temp_path = None
+    try:
+        temp_fd, temp_path = tempfile.mkstemp(
+            dir=str(path.parent), suffix=".tmp", prefix="mappings_"
+        )
+        os.close(temp_fd)
+        temp_fd = None  # mkstemp already closed it; avoid double-close on error
+
+        with open(temp_path, "w", encoding="utf-8") as f:
+            json.dump(mappings, f, indent=2, sort_keys=True)
+            f.write("\n")
+
+        os.replace(temp_path, path)
+        return True
+    except (OSError, PermissionError) as e:
+        print(f"Warning: Could not save mappings to {path}: {e}", file=sys.stderr)
+        return False
+    finally:
+        # Clean up temp file if it still exists
+        if temp_fd is not None:
+            try:
+                os.close(temp_fd)
+            except OSError:
+                pass
+        if temp_path is not None:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+
+
+def prompt_category(
+    skill_name: str,
+    existing_categories: list[str],
+    remaining_count: int,
+) -> tuple[str | None, bool]:
+    """
+    Prompt user to select or create a category for a skill.
+
+    Displays a numbered list of existing categories and prompts for input.
+    User can select by number, enter a new category name, or press Enter
+    to skip. Special value "a" or "all" enables apply-to-all mode.
+
+    Args:
+        skill_name: Name of the skill being categorized.
+        existing_categories: List of existing category names to choose from.
+        remaining_count: Number of skills remaining to categorize.
+
+    Returns:
+        Tuple of (category_name_or_None, apply_to_all_bool).
+        - category_name_or_None: Selected category, new category, or None if skipped
+        - apply_to_all_bool: True if user requested apply to remaining skills
+    """
+    print(f"\n{Colors.BOLD}Categorize: {Colors.CYAN}'{skill_name}'{Colors.ENDC}")
+    if remaining_count > 0:
+        print(f"{Colors.DIM}({remaining_count} remaining){Colors.ENDC}")
+
+    print(f"{Colors.BOLD}Available categories:{Colors.ENDC}")
+    for i, cat in enumerate(existing_categories, start=1):
+        print(f"  {Colors.BLUE}{i}{Colors.ENDC}. {cat}")
+    print(f"  {Colors.BLUE}0{Colors.ENDC}. {Colors.DIM}Skip this skill{Colors.ENDC}")
+    print(f"  {Colors.BLUE}n{Colors.ENDC}. {Colors.DIM}New category{Colors.ENDC}")
+
+    while True:
+        try:
+            user_input = input(f"{Colors.GREEN}> {Colors.ENDC}")
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return None, False
+
+        # Empty input means skip
+        if not user_input.strip():
+            return None, False
+
+        # Check for apply-to-all marker
+        stripped = user_input.strip().lower()
+        if stripped == "a" or stripped == "all":
+            # User wants to skip this one and apply to remaining
+            return None, True
+
+        # Try to parse as integer (category selection)
+        try:
+            choice = int(user_input.strip())
+            if choice == 0:
+                return None, False
+            if 1 <= choice <= len(existing_categories):
+                return existing_categories[choice - 1], False
+            # Invalid number - re-prompt (don't accept as new category)
+            print(
+                f"{Colors.WARNING}Invalid choice. Enter a number 0-{len(existing_categories)}, "
+                f"'n' for new, or Enter to skip.{Colors.ENDC}"
+            )
+            continue
+        except ValueError:
+            # Not an integer - treat as new category name
+            pass
+
+        # User typed something - treat as new category name
+        new_category = sanitize_category_name(user_input)
+        if not new_category:
+            print(
+                f"{Colors.WARNING}Invalid category name. Try again or press Enter to skip.{Colors.ENDC}"
+            )
+            continue
+
+        return new_category, False
 
 
 def print_banner() -> None:
