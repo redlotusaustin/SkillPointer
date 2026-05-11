@@ -6,7 +6,7 @@
   **Infinite AI Context. Zero Token Tax.**
 
   [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-  [![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
+  [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
   [![OpenCode Compatible](https://img.shields.io/badge/OpenCode-compatible-38bdf8.svg)](https://opencode.ai)
   [![Claude Code Compatible](https://img.shields.io/badge/Claude%20Code-compatible-38bdf8.svg)](https://docs.anthropic.com/en/docs/claude-code)
 </div>
@@ -59,7 +59,7 @@ With a large library this adds up fast:
 SkillPointer works *with* the native skill system by reorganizing your library:
 
 1. **Hidden Vault Storage:** It moves all raw skills into an isolated directory (`~/.opencode-skill-libraries/`). The agent's startup scanner cannot see them here - so they don't appear in `<available_skills>`.
-2. **Category Pointers:** It replaces 2,000 skills with ~35 lightweight "Pointer Skills" in your active `skills/` directory (e.g., `security-category-pointer`). Each pointer is a native `SKILL.md` that indexes an entire category.
+2. **Category Pointers:** It replaces 2,000 skills with ~38 lightweight "Pointer Skills" in your active `skills/` directory (e.g., `security-category-pointer`). Each pointer is a native `SKILL.md` that indexes an entire category.
 3. **Dynamic Retrieval:** When you ask a question, the AI matches the relevant category pointer. The pointer instructs the AI to use its **native tools** (`list_dir`, `view_file`) to browse the hidden vault and read the exact skill file it needs.
 
 ### Real Measured Results
@@ -68,9 +68,9 @@ These numbers are from a live environment with 2,004 skills across 34 categories
 
 | Metric | Without SkillPointer | With SkillPointer |
 |---|---|---|
-| Level 1 entries | 2,004 descriptions | 35 pointer descriptions |
-| **Startup tokens** | **~80,000** | **~255** |
-| Context used | ~40% of 200K window | ~0.1% of 200K window |
+| Level 1 entries | 2,004 descriptions | 38 pointer descriptions |
+| **Startup tokens** | **~80,000** | **~277** |
+| Context used | ~40% of 200K window | ~0.14% of 200K window |
 | Skills accessible | 2,004 | 2,004 (identical) |
 | **Reduction** | - | **99.7%** |
 
@@ -172,9 +172,9 @@ If you prefer to set this up manually without the `setup.py` script:
 
 **Yes - and that's the point.** SkillPointer isn't a plugin, library, or replacement for native skills. It IS native skills, organized in a specific pattern to solve a scaling problem.
 
-The native skill system works great with 50 skills. With 2,000 skills, Level 1 loading alone consumes ~80K tokens. SkillPointer compresses that from 2,000 entries to 35 category pointers - same access to every skill, 99.7% less startup overhead.
+The native skill system works great with 50 skills. With 2,000 skills, Level 1 loading alone consumes ~80K tokens. SkillPointer compresses that from 2,000 entries to 38 category pointers - same access to every skill, 99.7% less startup overhead.
 
-Think of it like this: having 2,000 files in one folder vs. organizing them into 35 labeled folders with an index card on each one. The files are the same - the organization is what matters at scale.
+Think of it like this: having 2,000 files in one folder vs. organizing them into 38 labeled folders with an index card on each one. The files are the same - the organization is what matters at scale.
 </details>
 
 <details>
@@ -183,14 +183,14 @@ Think of it like this: having 2,000 files in one folder vs. organizing them into
 
 Correct - the **full skill body** (Level 2) loads on-demand. But the **name + description of every skill** (Level 1) still loads at startup. This is documented in the [official OpenCode docs](https://opencode.ai/docs/skills) - agents inject an `<available_skills>` section into the system prompt listing every skill.
 
-With 2,000 skills, that's ~80K tokens just for the index. SkillPointer compresses that index from 2,000 entries to 35.
+With 2,000 skills, that's ~80K tokens just for the index. SkillPointer compresses that index from 2,000 entries to 38.
 </details>
 
 <details>
 <summary><b>"Can't the AI handle 2,000 skill descriptions?"</b></summary>
 <br>
 
-It's not about capability - it's about efficiency. Every token in `<available_skills>` costs money and time. Research on the ["lost in the middle" problem](https://arxiv.org/abs/2307.03172) shows LLMs perform worse with longer system prompts. Reducing from 2,000 options to 35 categories makes skill selection faster, cheaper, and more accurate.
+It's not about capability - it's about efficiency. Every token in `<available_skills>` costs money and time. Research on the ["lost in the middle" problem](https://arxiv.org/abs/2307.03172) shows LLMs perform worse with longer system prompts. Reducing from 2,000 options to 38 categories makes skill selection faster, cheaper, and more accurate.
 </details>
 
 <details>
@@ -208,7 +208,7 @@ SkillPointer leverages the way AI agents handle skills, as documented by [OpenCo
 
 1. **At startup**, the agent scans all `SKILL.md` files and injects their `name` + `description` into an `<available_skills>` XML block in the system prompt.
 2. **SkillPointer moves** 2,000 raw skill folders to a hidden vault directory outside the scan path.
-3. **SkillPointer creates** 35 category pointer skills in the scan path. Each pointer's `SKILL.md` contains instructions telling the AI to browse the vault using its native file tools.
+3. **SkillPointer creates** 38 category pointer skills in the scan path. Each pointer's `SKILL.md` contains instructions telling the AI to browse the vault using its native file tools.
 4. **At runtime**, the AI matches a pointer, reads its body, follows the instructions, and retrieves exactly the skill it needs from the vault.
 
 No custom tools, no plugins, no API calls. Just smart organization of native skills.
